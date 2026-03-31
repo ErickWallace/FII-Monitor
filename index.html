@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Monitor de FIIs</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #f5f5f3;
+    --surface: #ffffff;
+    --surface2: #f0efeb;
+    --text: #1a1a18;
+    --text2: #6b6b67;
+    --border: rgba(0,0,0,0.1);
+    --green: #3B6D11;
+    --green-bg: #EAF3DE;
+    --red: #A32D2D;
+    --red-bg: #FCEBEB;
+    --amber: #854F0B;
+    --amber-bg: #FAEEDA;
+    --blue: #185FA5;
+    --blue-bg: #E6F1FB;
+    --radius: 10px;
+  }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+  .header { background: var(--surface); border-bottom: 1px solid var(--border); padding: 18px 32px; display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 100; }
+  .header-left h1 { font-size: 17px; font-weight: 600; }
+  .header-left p { font-size: 12px; color: var(--text2); margin-top: 2px; }
+  .refresh-btn { background: var(--text); color: #fff; border: none; padding: 8px 16px; border-radius: 6px; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: opacity 0.2s; }
+  .refresh-btn:hover { opacity: 0.8; }
+  .refresh-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .spin { animation: spin 1s linear infinite; display: inline-block; }
+  @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+  .main { max-width: 1200px; margin: 0 auto; padding: 24px 24px; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; }
+  .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; }
+  .kpi-label { font-size: 11px; color: var(--text2); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 8px; }
+  .kpi-value { font-size: 24px; font-weight: 600; }
+  .kpi-sub { font-size: 12px; margin-top: 4px; color: var(--text2); }
+  .kpi-sub.pos { color: var(--green); }
+  .kpi-sub.neg { color: var(--red); }
+  .charts-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 20px; }
+  .card-title { font-size: 14px; font-weight: 600; margin-bottom: 3px; }
+  .card-sub { font-size: 12px; color: var(--text2); margin-bottom: 16px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 10px; }
+  .leg { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text2); }
+  .leg-dot { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
+  .bar-wrap { display: flex; flex-direction: column; gap: 5px; }
+  .bar-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+  .bar-lbl { width: 58px; color: var(--text2); text-align: right; flex-shrink: 0; font-size: 11px; }
+  .bar-track { flex: 1; background: var(--surface2); border-radius: 3px; height: 20px; position: relative; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 3px; display: flex; align-items: center; padding-left: 6px; font-size: 11px; font-weight: 600; min-width: 4px; }
+  .bar-ideal-line { position: absolute; top: 0; bottom: 0; width: 2px; background: #E24B4A; opacity: 0.7; pointer-events: none; }
+  .bar-delta { min-width: 40px; font-size: 11px; text-align: right; font-weight: 500; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { font-size: 11px; color: var(--text2); text-transform: uppercase; letter-spacing: 0.04em; font-weight: 500; padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+  td { padding: 10px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; white-space: nowrap; }
+  tr:last-child td { border-bottom: none; }
+  tbody tr:hover td { background: var(--surface2); }
+  .badge { display: inline-block; padding: 3px 9px; border-radius: 100px; font-size: 11px; font-weight: 600; }
+  .badge-buy { background: var(--green-bg); color: var(--green); }
+  .badge-watch { background: var(--amber-bg); color: var(--amber); }
+  .badge-neutral { background: var(--blue-bg); color: var(--blue); }
+  .badge-avoid { background: var(--red-bg); color: var(--red); }
+  .loading { text-align: center; padding: 60px; color: var(--text2); font-size: 14px; }
+  .error-msg { background: var(--red-bg); color: var(--red); padding: 12px 16px; border-radius: var(--radius); font-size: 13px; margin-bottom: 16px; display: none; }
+  .last-update { font-size: 11px; color: var(--text2); margin-top: 16px; text-align: right; }
+  @media (max-width: 768px) {
+    .kpis { grid-template-columns: repeat(2, 1fr); }
+    .charts-row { grid-template-columns: 1fr; }
+    .main { padding: 16px; }
+    .header { padding: 14px 16px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="header-left">
+    <h1>Monitor de FIIs</h1>
+    <p id="header-sub">Carregando dados...</p>
+  </div>
+  <button class="refresh-btn" onclick="loadData()" id="refresh-btn">
+    <span id="refresh-icon">↻</span> Atualizar
+  </button>
+</div>
+
+<div class="main">
+  <div id="error-msg" class="error-msg"></div>
+  <div id="content" class="loading">Buscando dados da planilha...</div>
+</div>
+
+<script>
+const SHEET_ID = '1zTI-Yif0S3FWvkjwEAg86Yy3scN4wOLCtSDrXgASC24';
+const SHEET_NAME = 'Carteira';
+
+let donutChart, scoreChart, pvpChart;
+
+function parseNum(val) {
+  if (val === null || val === undefined || val === '') return null;
+  if (typeof val === 'number') return val;
+  const s = String(val).replace(/R\$\s*/g,'').replace(/\./g,'').replace(',','.').replace('%','').trim();
+  const n = parseFloat(s);
+  return isNaN(n) ? null : n;
+}
+
+function recStatus(s) {
+  if (!s) return '';
+  const u = s.toUpperCase();
+  if (u.includes('COMPRAR')) return 'COMPRAR';
+  if (u.includes('EVITAR')) return 'EVITAR';
+  if (u.includes('NEUTRO') || u.includes('NEUTRO')) return 'NEUTRO';
+  if (u.includes('OBSERVAR')) return 'OBSERVAR';
+  return 'OBSERVAR';
+}
+
+async function loadData() {
+  const btn = document.getElementById('refresh-btn');
+  const icon = document.getElementById('refresh-icon');
+  btn.disabled = true;
+  icon.className = 'spin';
+  icon.textContent = '↻';
+
+  const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(SHEET_NAME)}`;
+
+  try {
+    const res = await fetch(url);
+    const text = await res.text();
+    const json = JSON.parse(text.match(/google\.visualization\.Query\.setResponse\(([\s\S]*)\)/)[1]);
+    const rows = json.table.rows;
+
+    // Find header row (row with "FII" in col 0)
+    let headerIdx = -1;
+    for (let i = 0; i < rows.length; i++) {
+      const c = rows[i].c;
+      if (c && c[0] && c[0].v && String(c[0].v).trim() === 'FII') { headerIdx = i; break; }
+    }
+
+    const fiis = [];
+    for (let i = headerIdx + 1; i < rows.length; i++) {
+      const c = rows[i].c;
+      if (!c || !c[0] || !c[0].v) continue;
+      const ticker = String(c[0].v).trim();
+      if (ticker.toUpperCase().includes('TOTAL')) break;
+      if (ticker.length < 4) continue;
+
+      const pago   = parseNum(c[2] ? c[2].v : null);
+      const atual  = parseNum(c[3] ? c[3].v : null);
+      const pMed   = parseNum(c[4] ? c[4].v : null);
+      const pAtual = parseNum(c[5] ? c[5].v : null);
+      let   ret    = parseNum(c[6] ? c[6].v : null);
+      let   pCart  = parseNum(c[7] ? c[7].v : null);
+      let   pIdeal = parseNum(c[8] ? c[8].v : null);
+      let   delta  = parseNum(c[9] ? c[9].v : null);
+      const pvp    = parseNum(c[10] ? c[10].v : null);
+      const score  = parseNum(c[11] ? c[11].v : null);
+      const rec    = c[12] ? String(c[12].v || '') : '';
+      const cotas  = parseNum(c[16] ? c[16].v : null);
+
+      // Normalize percentages
+      if (ret !== null && Math.abs(ret) > 1) ret = ret / 100;
+      if (pCart !== null && pCart > 1) pCart = pCart / 100;
+      if (pIdeal !== null && pIdeal > 1) pIdeal = pIdeal / 100;
+      if (delta !== null && Math.abs(delta) > 1) delta = delta / 100;
+
+      fiis.push({ ticker, pago, atual, pMed, pAtual, ret, pCart, pIdeal, delta, pvp, score, rec: recStatus(rec), cotas: cotas || 0 });
+    }
+
+    renderDashboard(fiis);
+    document.getElementById('header-sub').textContent = `${fiis.length} fundos · atualizado às ${new Date().toLocaleTimeString('pt-BR')}`;
+    document.getElementById('error-msg').style.display = 'none';
+  } catch(e) {
+    document.getElementById('error-msg').textContent = 'Erro ao carregar dados. Verifique se a planilha está pública e tente novamente.';
+    document.getElementById('error-msg').style.display = 'block';
+    console.error(e);
+  }
+
+  btn.disabled = false;
+  icon.className = '';
+  icon.textContent = '↻';
+}
+
+function fmt(n, dec=2) { return n !== null ? n.toFixed(dec) : '—'; }
+function fmtPct(n) { if (n === null) return '—'; const s = (n*100).toFixed(1); return (n>=0?'+':'')+s+'%'; }
+function fmtBRL(n) { if (n === null) return '—'; return 'R$ '+n.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+
+function badgeClass(r) {
+  if (r==='COMPRAR') return 'badge badge-buy';
+  if (r==='EVITAR')  return 'badge badge-avoid';
+  if (r==='NEUTRO')  return 'badge badge-neutral';
+  return 'badge badge-watch';
+}
+function badgeLabel(r) {
+  if (r==='COMPRAR') return '✅ Comprar';
+  if (r==='EVITAR')  return '🚫 Evitar';
+  if (r==='NEUTRO')  return '⏸ Neutro';
+  return '👀 Observar';
+}
+
+function renderDashboard(fiis) {
+  const totalPago  = fiis.reduce((a,f) => a + (f.pago||0), 0);
+  const totalAtual = fiis.reduce((a,f) => a + (f.atual||0), 0);
+  const retTotal   = totalPago > 0 ? (totalAtual - totalPago) / totalPago : 0;
+  const lucro      = totalAtual - totalPago;
+  const comprar    = fiis.filter(f => f.rec === 'COMPRAR');
+
+  const counts = { COMPRAR:0, OBSERVAR:0, NEUTRO:0, EVITAR:0 };
+  fiis.forEach(f => { if (counts[f.rec] !== undefined) counts[f.rec]++; else counts.OBSERVAR++; });
+
+  if (donutChart) donutChart.destroy();
+  if (scoreChart) scoreChart.destroy();
+  if (pvpChart)   pvpChart.destroy();
+
+  const html = `
+  <div class="kpis">
+    <div class="kpi">
+      <div class="kpi-label">Valor investido</div>
+      <div class="kpi-value">${fmtBRL(totalPago)}</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Valor atual</div>
+      <div class="kpi-value">${fmtBRL(totalAtual)}</div>
+      <div class="kpi-sub ${lucro>=0?'pos':'neg'}">${lucro>=0?'+':''}${fmtBRL(lucro)}</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Retorno total</div>
+      <div class="kpi-value" style="color:${retTotal>=0?'var(--green)':'var(--red)'}">${fmtPct(retTotal)}</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Recomendações de compra</div>
+      <div class="kpi-value" style="color:var(--green)">${counts.COMPRAR} FIIs</div>
+      <div class="kpi-sub">${comprar.map(f=>f.ticker).join(', ')}</div>
+    </div>
+  </div>
+
+  <div class="charts-row">
+    <div class="card">
+      <p class="card-title">Status dos fundos</p>
+      <p class="card-sub">Distribuição por recomendação</p>
+      <div class="legend">
+        <span class="leg"><span class="leg-dot" style="background:#63991a"></span>Comprar (${counts.COMPRAR})</span>
+        <span class="leg"><span class="leg-dot" style="background:#BA7517"></span>Observar (${counts.OBSERVAR})</span>
+        <span class="leg"><span class="leg-dot" style="background:#378ADD"></span>Neutro (${counts.NEUTRO})</span>
+        <span class="leg"><span class="leg-dot" style="background:#E24B4A"></span>Evitar (${counts.EVITAR})</span>
+      </div>
+      <div style="position:relative;width:100%;height:200px;"><canvas id="donut"></canvas></div>
+    </div>
+    <div class="card">
+      <p class="card-title">Score por fundo</p>
+      <p class="card-sub">Maior score = maior atratividade de compra</p>
+      <div style="position:relative;width:100%;height:220px;"><canvas id="scoreChart"></canvas></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:16px;">
+    <p class="card-title">Alocação atual vs ideal</p>
+    <p class="card-sub">Linha vermelha = 6,67% (peso ideal). Azul = abaixo do ideal, laranja = acima.</p>
+    <div class="bar-wrap" id="alloc-bars"></div>
+  </div>
+
+  <div class="card" style="margin-bottom:16px;">
+    <p class="card-title">P/VP por fundo</p>
+    <p class="card-sub">Azul = abaixo de 1,00 (zona de valor) · Salmão = acima de 1,00</p>
+    <div style="position:relative;width:100%;height:${Math.max(200, fiis.length*28)}px;"><canvas id="pvpChart"></canvas></div>
+  </div>
+
+  <div class="card">
+    <p class="card-title" style="margin-bottom:14px;">Carteira completa</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>FII</th><th>Preço médio</th><th>Preço atual</th><th>Retorno</th>
+            <th>% Carteira</th><th>% Ideal</th><th>P/VP</th><th>Score</th>
+            <th>Cotas p/ equalizar</th><th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${fiis.map(f => `<tr>
+            <td style="font-weight:600">${f.ticker}</td>
+            <td>${fmtBRL(f.pMed)}</td>
+            <td>${fmtBRL(f.pAtual)}</td>
+            <td style="color:${(f.ret||0)>=0?'var(--green)':'var(--red)'};font-weight:500">${fmtPct(f.ret)}</td>
+            <td>${f.pCart!==null?(f.pCart*100).toFixed(1)+'%':'—'}</td>
+            <td>${f.pIdeal!==null?(f.pIdeal*100).toFixed(1)+'%':'—'}</td>
+            <td style="color:${f.pvp!==null&&f.pvp<1?'var(--green)':f.pvp!==null&&f.pvp>1.15?'var(--red)':'inherit'};font-weight:500">${f.pvp!==null?f.pvp.toFixed(2):'—'}</td>
+            <td style="font-weight:600;color:${(f.score||0)>=50?'var(--green)':(f.score||0)<0?'var(--red)':'inherit'}">${f.score!==null?f.score:'—'}</td>
+            <td style="color:${f.cotas>0?'var(--green)':'var(--text2)'}">${f.cotas>0?f.cotas:'—'}</td>
+            <td><span class="${badgeClass(f.rec)}">${badgeLabel(f.rec)}</span></td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <p class="last-update">Última atualização: ${new Date().toLocaleString('pt-BR')}</p>
+  `;
+
+  document.getElementById('content').innerHTML = html;
+  document.getElementById('content').style.cssText = '';
+
+  // Donut
+  donutChart = new Chart(document.getElementById('donut'), {
+    type: 'doughnut',
+    data: {
+      labels: ['Comprar','Observar','Neutro','Evitar'],
+      datasets: [{ data: [counts.COMPRAR, counts.OBSERVAR, counts.NEUTRO, counts.EVITAR],
+        backgroundColor: ['#63991a','#BA7517','#378ADD','#E24B4A'], borderWidth: 0, hoverOffset: 4 }]
+    },
+    options: { responsive:true, maintainAspectRatio:false, plugins:{ legend:{ display:false } }, cutout:'65%' }
+  });
+
+  // Score
+  const scoreSort = [...fiis].sort((a,b) => (b.score||0)-(a.score||0));
+  scoreChart = new Chart(document.getElementById('scoreChart'), {
+    type: 'bar',
+    data: {
+      labels: scoreSort.map(f => f.ticker),
+      datasets: [{ data: scoreSort.map(f => f.score||0),
+        backgroundColor: scoreSort.map(f => (f.score||0)>=50?'#63991a':(f.score||0)<0?'#E24B4A':'#BA7517'),
+        borderRadius: 3, borderSkipped: false }]
+    },
+    options: { responsive:true, maintainAspectRatio:false, plugins:{ legend:{ display:false } },
+      scales: { x:{ ticks:{ font:{size:10}, autoSkip:false, maxRotation:45 }, grid:{ display:false } },
+                y:{ ticks:{ font:{size:10} }, grid:{ color:'rgba(128,128,128,0.1)' } } } }
+  });
+
+  // Alloc bars
+  const allocSort = [...fiis].sort((a,b) => (b.pCart||0)-(a.pCart||0));
+  const maxPct = Math.max(...fiis.map(f => (f.pCart||0)*100), 10);
+  const idealPct = 100/fiis.length;
+  const idealPos = (idealPct / maxPct * 90);
+  document.getElementById('alloc-bars').innerHTML = allocSort.map(f => {
+    const pct = (f.pCart||0)*100;
+    const isOver = (f.pCart||0) > (f.pIdeal||0.0667);
+    const color = isOver ? '#BA7517' : '#378ADD';
+    const txtColor = isOver ? '#854F0B' : '#185FA5';
+    const w = Math.max((pct / maxPct * 90), 2).toFixed(1);
+    const dval = ((f.pCart||0) - (f.pIdeal||0.0667))*100;
+    return `<div class="bar-row">
+      <span class="bar-lbl">${f.ticker}</span>
+      <div class="bar-track">
+        <div class="bar-fill" style="width:${w}%;background:${color};color:${txtColor}">${pct.toFixed(1)}%</div>
+        <div class="bar-ideal-line" style="left:${idealPos.toFixed(1)}%"></div>
+      </div>
+      <span class="bar-delta" style="color:${isOver?'var(--amber)':'var(--blue)'}">${dval>=0?'+':''}${dval.toFixed(1)}pp</span>
+    </div>`;
+  }).join('');
+
+  // PVP horizontal bar
+  const pvpSort = [...fiis].filter(f=>f.pvp!==null).sort((a,b)=>a.pvp-b.pvp);
+  pvpChart = new Chart(document.getElementById('pvpChart'), {
+    type: 'bar',
+    data: {
+      labels: pvpSort.map(f => f.ticker),
+      datasets: [{ data: pvpSort.map(f => f.pvp),
+        backgroundColor: pvpSort.map(f => f.pvp < 1 ? '#B5D4F4' : '#F5C4B3'),
+        borderColor: pvpSort.map(f => f.pvp < 1 ? '#185FA5' : '#993C1D'),
+        borderWidth: 1, borderRadius: 3 }]
+    },
+    options: { responsive:true, maintainAspectRatio:false, plugins:{ legend:{ display:false } },
+      scales: { x:{ ticks:{ font:{size:10}, autoSkip:false, maxRotation:45 }, grid:{ display:false } },
+                y:{ min:0.6, max:1.3, ticks:{ font:{size:10}, stepSize:0.1 }, grid:{ color:'rgba(128,128,128,0.1)' } } } }
+  });
+}
+
+loadData();
+</script>
+</body>
+</html>
